@@ -1,0 +1,21 @@
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# Build artifacts & coverage
+/bin/
+/dist/
+/mcp-gateway
+/demo-store
+*.exe
+*.out
+*.test
+coverage.txt
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

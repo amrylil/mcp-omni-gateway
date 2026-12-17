@@ -1,0 +1,89 @@
+services:
+  demo_store:
+    base_url: "${DEMO_STORE_BASE_URL:-http://demo-store:8090}"
+    timeout_seconds: 15
+    headers:
+      X-API-Key: "${DEMO_STORE_API_KEY:-demo-store-secret-key}"
+
+tools:
+  - name: store_search_products
+    description: "Search products in OmniStore catalog by keyword or category."
+    service: demo_store
+    method: GET
+    path: /api/products
+    idempotent_read: true
+    write: false
+    requires_confirmation: false
+    allowed_roles: ["public", "member", "admin"]
+    progress_message: "Searching product catalog..."
+    parameters:
+      q:
+        type: string
+        description: "Keyword to search in product name or SKU"
+        location: query
+      category:
+        type: string
+        description: "Optional category filter (electronics, accessories, audio)"
+        location: query
+
+  - name: store_check_order
+    description: "Retrieve live status, item summary, payment state, and shipping tracking for an order ID."
+    service: demo_store
+    method: GET
+    path: /api/orders/{order_id}
+    idempotent_read: true
+    write: false
+    requires_confirmation: false
+    allowed_roles: ["public", "member", "admin"]
+    progress_message: "Checking order details..."
+    parameters:
+      order_id:
+        type: string
+        description: "Order identifier (e.g., ORD-1001)"
+        required: true
+        location: path
+
+  - name: store_create_payment_qr
+    description: "Generate a payment QR code for an unpaid order. Automatically attaches a scannable QR PNG image on supported channels."
+    service: demo_store
+    method: POST
+    path: /api/payments/qr
+    idempotent_read: false
+    write: true
+    requires_confirmation: false
+    allowed_roles: ["public", "member", "admin"]
+    progress_message: "Generating your payment QR code, please wait a moment..."
+    qr_payload_field: "data.qr_string"
+    parameters:
+      order_id:
+        type: string
+        description: "Unpaid order ID to pay (e.g., ORD-1002)"
+        required: true
+        location: body
+
+  - name: store_create_refund
+    description: "Issue a customer refund for a paid order. Requires verified member/admin role and two-step confirmation."
+    service: demo_store
+    method: POST
+    path: /api/refunds
+    idempotent_read: false
+    write: true
+    requires_confirmation: true
+    allowed_roles: ["member", "admin"]
+    progress_message: "Processing order refund..."
+    parameters:
+      order_id:
+        type: string
+        description: "Paid order ID to refund (e.g., ORD-1001)"
+        required: true
+        location: body
+      reason:
+        type: string
+        description: "Short justification for issuing the refund"
+        required: true
+        location: body
+      amount:
+        type: number
+        description: "Optional partial refund amount in USD (defaults to full order total)"
+        required: false
+        location: body

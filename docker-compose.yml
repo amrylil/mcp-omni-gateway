@@ -1,0 +1,105 @@
+services:
+  mcp-omni-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mcp-omni-gateway
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SERVER_ADDR: ":8080"
+      SERVICE_MODE: "${SERVICE_MODE:-all}"
+      TOOLS_CONFIG_PATH: "${TOOLS_CONFIG_PATH:-config/tools.yaml}"
+      AGENT_CONFIG_PATH: "${AGENT_CONFIG_PATH:-config/agent.yaml}"
+      SSRF_ALLOWED_HOSTS: "${SSRF_ALLOWED_HOSTS:-demo-store,localhost,127.0.0.1}"
+      STORE_DRIVER: "${STORE_DRIVER:-redis}"
+      REDIS_ADDR: "redis:6379"
+      DATABASE_URL: "postgres://${POSTGRES_USER:-omni}:${POSTGRES_PASSWORD:-omni_secret}@postgres:5432/${POSTGRES_DB:-omni_gateway}?sslmode=disable"
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - ./config:/app/config:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    container_name: omni-redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: omni-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-omni_gateway}"
+      POSTGRES_USER: "${POSTGRES_USER:-omni}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-omni_secret}"
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-omni} -d ${POSTGRES_DB:-omni_gateway}"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Optional demo store REST API (`docker compose --profile demo up -d --build`)
+  demo-store:
+    build:
+      context: ./examples/demo-store
+      dockerfile: Dockerfile
+    container_name: omni-demo-store
+    profiles: ["demo"]
+    restart: unless-stopped
+    environment:
+      DEMO_STORE_API_KEY: "${DEMO_STORE_API_KEY:-demo-store-secret-key}"
+    ports:
+      - "${DEMO_STORE_PORT:-8090}:8090"
+
+  # Optional self-hosted WhatsApp gateway (`docker compose --profile openwa up -d`)
+  openwa:
+    image: ghcr.io/rmyndharis/openwa:latest
+    container_name: omni-openwa
+    profiles: ["openwa"]
+    restart: unless-stopped
+    ports:
+      - "${OPENWA_PORT:-2785}:2785"
+    environment:
+      ENGINE_TYPE: "${OPENWA_ENGINE_TYPE:-whatsapp-web.js}"
+      ENABLE_SWAGGER: "true"
+      SSRF_ALLOWED_HOSTS: "${OPENWA_SSRF_ALLOWED_HOSTS:-mcp-omni-gateway,localhost,127.0.0.1}"
+    volumes:
+      - openwa_data:/app/data
+    depends_on:
+      mcp-omni-gateway:
+        condition: service_started
+
+  # Optional Cloudflare Tunnel (`docker compose --profile tunnel up -d`)
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: omni-cloudflared
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:-}"
+    depends_on:
+      mcp-omni-gateway:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  openwa_data:
